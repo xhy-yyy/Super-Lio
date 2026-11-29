@@ -114,6 +114,11 @@ install(DIRECTORY launch/
   DESTINATION share/${PROJECT_NAME}/launch
 )
 
+install(FILES launch/Livox_mid360.py
+  DESTINATION share/${PROJECT_NAME}/launch
+  RENAME Livox_mid360.launch.py
+)
+
 install(DIRECTORY config/
   DESTINATION share/${PROJECT_NAME}/config
 )

@@ -25,7 +25,7 @@ Super-LIO 是一套面向实时定位与建图的紧耦合激光惯性里程计�
 ```bash
 sudo apt install build-essential python3-colcon-common-extensions \
   libeigen3-dev libpcl-dev libgoogle-glog-dev libtbb-dev \
-  ros-humble-pcl-ros ros-humble-pcl-conversions
+  ros-humble-pcl-ros ros-humble-pcl-conversions ros-humble-ros2launch
 
 source /opt/ros/humble/setup.bash
 source ~/ws_livox/install/setup.bash
@@ -50,8 +50,10 @@ ros2 launch livox_ros_driver2 msg_MID360_launch.py
 
 ```bash
 source ~/ws_super/install/setup.bash
-ros2 launch super_lio Livox_mid360.py rviz:=false
+ros2 launch super_lio Livox_mid360.launch.py rviz:=false
 ```
+
+在 Bash 中加载工作区后，输入 `ros2 launch super_lio L` 再按 Tab，即可补全启动文件名。
 
 ### ROS 2 话题
 
