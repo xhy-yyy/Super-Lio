@@ -29,6 +29,7 @@ namespace LI2Sup{
   float  g_maxrange2;
   int    g_filter_rate;
   bool   g_enable_downsample;
+  bool   g_voxel_centroid = false;
   float  g_voxel_fliter_size;
 
   int    g_imu_type;
@@ -46,6 +47,8 @@ namespace LI2Sup{
   /// hash_map
   std::size_t g_ivox_capacity = 100000;
   float       g_ivox_resolution = 0.5;
+  bool        g_prefer_near_map_points = false;
+  double      g_map_horiz_max_range = 0.0;
 
   /// kf
   int g_kf_type = 1;                // 1: ESKF, 2: InESKF
@@ -60,6 +63,7 @@ namespace LI2Sup{
   double g_plane_fit_tol = 0.1;
   double g_init_acc_bias_std = 0.01;
   bool   g_init_level_by_ground = false;
+  bool   g_init_level_by_ceiling = false;
 
   /// submap 
   double g_submap_resolution;

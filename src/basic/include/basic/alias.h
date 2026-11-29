@@ -139,8 +139,7 @@ POINT_CLOUD_REGISTER_POINT_STRUCT(LivoxSIM::Point,
  
 namespace BASIC {
 
-// using scalar = double;
-using scalar = float;
+using scalar = double;
 
 /* alias for eigen */
 using V2 = Eigen::Matrix<scalar, 2, 1>;

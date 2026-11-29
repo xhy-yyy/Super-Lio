@@ -75,6 +75,7 @@ void SuperLIO::init(){
   abcd_vec_.reserve(20000);
   effect_knn_idxs_.reserve(20000);
   voxel_grid_fliter_.setLeafSize(g_voxel_fliter_size);
+  voxel_grid_fliter_.setUseCentroid(g_voxel_centroid);
 
   state_fn_ = &SuperLIO::stateWaitKFInit;
 
@@ -94,9 +95,15 @@ void SuperLIO::stateWaitMapInit()
 {
   if (map_init()) {
     V3 up;
-    if (g_init_level_by_ground && EstimateGroundNormal(up)) kf_->SetVerticalFromGround(up);
+    const bool has_ground = g_init_level_by_ground && EstimateGroundNormal(up);
+    if (has_ground || (g_init_level_by_ceiling && EstimateCeilingNormal(up))) {
+      kf_->SetVerticalFromGround(up);
+    } else if (g_init_level_by_ground || g_init_level_by_ceiling) {
+      LOG(INFO) << "No reliable horizontal plane at initialization; using accelerometer leveling";
+    }
     if (g_auto_mount_tilt) kf_->CalibrateMountTilt();
     std::vector<Eigen::Vector3d>().swap(ground_cand_);
+    std::vector<Eigen::Vector3d>().swap(ceiling_cand_);
     kf_->SetImuAnchor(measures_.imu_end);
     kf_->init_ = true;
     data_wrapper_->replayForwardImu();
@@ -170,7 +177,7 @@ bool SuperLIO::EstimateGroundNormal(V3& up) const {
   constexpr std::size_t kMinInliers = 300;
   const auto& cand = ground_cand_;   // map_init 各帧累积的候选点（相对起飞点，世界系）
   const auto skip = [&](std::size_t inliers, double spread) {
-    LOG(WARNING) << "Ground plane not found, keeping accelerometer leveling (candidates " << cand.size()
+    LOG(INFO) << "Ground plane rejected (candidates " << cand.size()
                  << ", inliers " << inliers << ", spread " << spread << " m)";
     return false;
   };
@@ -239,6 +246,99 @@ bool SuperLIO::EstimateGroundNormal(V3& up) const {
 }
 
 
+bool SuperLIO::EstimateCeilingNormal(V3& up) const {
+  constexpr double kMinHeight = 0.8, kBinSize = 0.05, kBandHalfWidth = 0.45;
+  constexpr double kInlierDist = 0.03, kMaxTiltCos = 0.9962, kMinSpread = 1.0, kMaxThickness = 0.025;
+  constexpr std::size_t kMinInliers = 400;
+  if (ceiling_cand_.size() < kMinInliers) return false;
+
+  // Fit only the height band with the most support.
+  std::array<std::size_t, 160> counts{};
+  for (const auto& p : ceiling_cand_) {
+    const auto bin = static_cast<std::size_t>((p.z() - kMinHeight) / kBinSize);
+    ++counts[bin];
+  }
+  std::size_t peak = 1, peak_count = 0;
+  for (std::size_t i = 1; i + 1 < counts.size(); ++i) {
+    const auto count = counts[i - 1] + counts[i] + counts[i + 1];
+    if (count > peak_count) {
+      peak = i;
+      peak_count = count;
+    }
+  }
+  if (peak_count < kMinInliers) return false;
+
+  const double height = kMinHeight + (peak + 0.5) * kBinSize;
+  std::vector<Eigen::Vector3d> band;
+  band.reserve(ceiling_cand_.size());
+  for (const auto& p : ceiling_cand_) {
+    if (std::abs(p.z() - height) < kBandHalfWidth) band.push_back(p);
+  }
+  if (band.size() < kMinInliers) return false;
+
+  std::mt19937 rng(20261126);
+  std::uniform_int_distribution<std::size_t> pick(0, band.size() - 1);
+  Eigen::Vector3d normal = Eigen::Vector3d::UnitZ();
+  double offset = -height;
+  std::size_t best = 0;
+  for (int i = 0; i < 400; ++i) {
+    const auto& a = band[pick(rng)];
+    const auto& b = band[pick(rng)];
+    const auto& c = band[pick(rng)];
+    Eigen::Vector3d n = (b - a).cross(c - a);
+    const double norm = n.norm();
+    if (norm < 1e-3) continue;
+    n /= n.z() < 0.0 ? -norm : norm;
+    if (n.z() < kMaxTiltCos) continue;
+    const double d = -n.dot(a);
+    const auto count = static_cast<std::size_t>(std::count_if(band.begin(), band.end(), [&](const auto& p) {
+      return std::abs(n.dot(p) + d) < kInlierDist;
+    }));
+    if (count > best) {
+      best = count;
+      normal = n;
+      offset = d;
+    }
+  }
+  if (best < kMinInliers) return false;
+
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eigensolver;
+  std::size_t inliers = 0;
+  for (int i = 0; i < 4; ++i) {
+    Eigen::Vector3d mean = Eigen::Vector3d::Zero();
+    inliers = 0;
+    for (const auto& p : band) {
+      if (std::abs(normal.dot(p) + offset) >= kInlierDist) continue;
+      mean += p;
+      ++inliers;
+    }
+    if (inliers < kMinInliers) return false;
+    mean /= static_cast<double>(inliers);
+    Eigen::Matrix3d cov = Eigen::Matrix3d::Zero();
+    for (const auto& p : band) {
+      if (std::abs(normal.dot(p) + offset) >= kInlierDist) continue;
+      const Eigen::Vector3d d = p - mean;
+      cov.noalias() += d * d.transpose();
+    }
+    eigensolver.computeDirect(cov / static_cast<double>(inliers));
+    if (eigensolver.info() != Eigen::Success) return false;
+    normal = eigensolver.eigenvectors().col(0);
+    if (normal.z() < 0.0) normal = -normal;
+    offset = -normal.dot(mean);
+  }
+  if (eigensolver.eigenvalues()(1) < kMinSpread * kMinSpread ||
+      eigensolver.eigenvalues()(0) > kMaxThickness * kMaxThickness ||
+      normal.z() < kMaxTiltCos) {
+    return false;
+  }
+
+  up = normal.cast<scalar>();
+  LOG(INFO) << "Ceiling plane found (" << inliers << " points), world tilt "
+            << std::acos(std::clamp(normal.z(), -1.0, 1.0)) * 180.0 / M_PI << " deg corrected";
+  return true;
+}
+
+
 bool SuperLIO::map_init(){
   frame_num_++;
 
@@ -258,16 +358,20 @@ bool SuperLIO::map_init(){
     }
   );
 
-  ivox_->insert(points_world_v3_);
-
-  if (g_init_level_by_ground) {   // 累积地平线附近及以下的点，供起飞前的地面拟合使用
-    const Eigen::Vector3d origin = sys_init_pose_.t_.cast<double>();
+  map_point_ranges_.clear();
+  if (g_prefer_near_map_points) map_point_ranges_.reserve(ptsize);
+  const Eigen::Vector3d origin = sys_init_pose_.t_.cast<double>();
+  if (g_prefer_near_map_points || g_init_level_by_ground || g_init_level_by_ceiling) {
     for (const auto& p : points_world_v3_) {
       const Eigen::Vector3d d = p.cast<double>() - origin;
+      if (g_prefer_near_map_points) map_point_ranges_.push_back(static_cast<float>(d.norm()));
       const double r = std::hypot(d.x(), d.y());
-      if (r > 1.0 && r < 15.0 && d.z() < 0.05 + 0.05 * r) ground_cand_.push_back(d);
+      if (r <= 1.0 || r >= 15.0) continue;
+      if (g_init_level_by_ground && d.z() < 0.05 + 0.05 * r) ground_cand_.push_back(d);
+      if (g_init_level_by_ceiling && d.z() > 0.8 && d.z() < 8.0) ceiling_cand_.push_back(d);
     }
   }
+  ivox_->insert(points_world_v3_, map_point_ranges_);
 
   // 20 Hz for 1.0 seconds. Integral coverage area > 70%
   if(frame_num_ > 3){
@@ -530,9 +634,8 @@ bool SuperLIO::Observe(){
       ? std::max<std::size_t>(min_inliers, std::ceil(g_min_match_ratio * ptsize)) : 1;
   const double inlier_distance = guard ? g_inlier_distance : std::numeric_limits<double>::infinity();
 
-  static std::vector<float> _lengths;
   points_body_v3_.resize(ptsize);
-  _lengths.resize(ptsize);
+  scan_ranges_.resize(ptsize);
   if (ptsize > effect_knn_idxs_.size()) {
     effect_knn_idxs_.resize(ptsize);
     effect_mask_.resize(ptsize);
@@ -546,7 +649,7 @@ bool SuperLIO::Observe(){
   for(size_t i = 0; i < ptsize; ++i){
     const auto& point_body_pcl = ds_undistort_->points[i];
     points_body_v3_[i] = V3(point_body_pcl.x, point_body_pcl.y, point_body_pcl.z);
-    _lengths[i] = points_body_v3_[i].norm();
+    scan_ranges_[i] = points_body_v3_[i].norm();
   }
 
   ivox_->reset_max_group();
@@ -585,7 +688,7 @@ bool SuperLIO::Observe(){
 
           auto& abcd = abcd_vec_[idx];
           scalar error;
-          effect_mask_[idx] = compute_error(abcd, point_world, _lengths[idx], error);
+          effect_mask_[idx] = compute_error(abcd, point_world, scan_ranges_[idx], error);
           if(!effect_mask_[idx]) continue;
           
           {
@@ -661,17 +764,25 @@ void SuperLIO::UpdateMap() {
   if (ptsize == 0) return;
   
   last_pose_ = kf_->GetSE3();
-  points_world_v3_.resize(ptsize);
+  points_world_v3_.clear();
+  points_world_v3_.reserve(ptsize);
+  map_point_ranges_.clear();
+  if (g_prefer_near_map_points) map_point_ranges_.reserve(ptsize);
   
   const auto R = last_pose_.R_;
   const auto t = last_pose_.t_;
   
   for (size_t i = 0; i < ptsize; ++i) {
+    const float range = scan_ranges_[i];
+    const double normal_z = effect_mask_[i] ? std::abs(abcd_vec_[i][2]) : 0.0;
+    const bool far_horizontal = g_map_horiz_max_range > 0.0 && range > g_map_horiz_max_range && normal_z > 0.70;
+    if (far_horizontal) continue;
     const auto& pt = points_body_v3_[i];
-    points_world_v3_[i] = R * pt + t;
+    points_world_v3_.push_back(R * pt + t);
+    if (g_prefer_near_map_points) map_point_ranges_.push_back(range);
   }
   
-  ivox_->insert(points_world_v3_);
+  ivox_->insert(points_world_v3_, map_point_ranges_);
 
 }
 

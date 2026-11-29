@@ -456,9 +456,20 @@ bool ESKF::UpdateObserve(ESKF::ObsFunc obs) {
     M18 HTRH = M18::Zero();
     HTRH.template block<6,6>(0,0) = HTVH;
 
-    // information form
-    M18 A = Pk.inverse() + HTRH;
-    Qk = A.inverse();
+    const Eigen::LDLT<M18> prior(Pk);
+    if (prior.info() != Eigen::Success || prior.vectorD().minCoeff() <= 0.0) {
+      accepted = false;
+      last_update_result_ = UpdateResult::kNumerical;
+      break;
+    }
+    const M18 A = prior.solve(M18::Identity()) + HTRH;
+    const Eigen::LDLT<M18> posterior(A);
+    if (posterior.info() != Eigen::Success || posterior.vectorD().minCoeff() <= 0.0) {
+      accepted = false;
+      last_update_result_ = UpdateResult::kNumerical;
+      break;
+    }
+    Qk = posterior.solve(M18::Identity());
 
     V18 b = V18::Zero();
     b.template head<6>() = HTVr;

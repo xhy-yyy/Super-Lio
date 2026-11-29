@@ -47,6 +47,7 @@ protected:
   void DownSample();
   bool Observe();
   bool EstimateGroundNormal(BASIC::V3& up) const;
+  bool EstimateCeilingNormal(BASIC::V3& up) const;
   virtual void UpdateMap();
   virtual void Output();
   void caceData();
@@ -73,8 +74,10 @@ protected:
   BASIC::SE3 last_pose_;
 
   std::vector<Eigen::Vector3d> ground_cand_;   // 初始化阶段累积的地面候选点
+  std::vector<Eigen::Vector3d> ceiling_cand_;
   std::size_t effect_knn_num_ = 0;
   BASIC::VV3 points_world_v3_, points_body_v3_;
+  std::vector<float> scan_ranges_, map_point_ranges_;
   std::vector<uint8_t> effect_mask_;
   std::vector<uint8_t> effect_knn_mask_;
   std::vector<int> effect_knn_idxs_;

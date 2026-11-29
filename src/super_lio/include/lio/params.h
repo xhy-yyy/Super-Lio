@@ -46,6 +46,7 @@ namespace LI2Sup{
   extern float g_maxrange2;
   extern int   g_filter_rate;
   extern bool  g_enable_downsample;
+  extern bool  g_voxel_centroid;
   extern float g_voxel_fliter_size;
 
   extern int    g_imu_type;
@@ -63,6 +64,8 @@ namespace LI2Sup{
   /// hash_map
   extern std::size_t g_ivox_capacity;
   extern float       g_ivox_resolution;
+  extern bool        g_prefer_near_map_points;
+  extern double      g_map_horiz_max_range;
   
   /// kf
   extern int g_kf_type;            // 1: ESKF, 2: InESKF.
@@ -75,6 +78,7 @@ namespace LI2Sup{
   extern int    g_min_inliers;          // 少于该内点数视为没有可用观测
   extern double g_max_imu_only_time;    // 距上次雷达更新超过该时间 (s) 停止前向位姿输出，0 不限
   extern bool   g_init_level_by_ground; // 初始化时用起飞点周围的地面确定竖直方向
+  extern bool   g_init_level_by_ceiling;
   extern double g_init_acc_bias_std;    // 加速度计零偏/重力方向的初始 1σ (m/s^2)
   extern double g_plane_fit_tol;        // 近邻点到拟合平面的最大距离 (m)，超过则不用这个平面
 

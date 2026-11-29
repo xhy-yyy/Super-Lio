@@ -73,6 +73,7 @@ void SuperLIOReLoc::init(){
   abcd_vec_.reserve(20000);
   effect_knn_idxs_.reserve(20000);
   voxel_grid_fliter_.setLeafSize(g_voxel_fliter_size);
+  voxel_grid_fliter_.setUseCentroid(g_voxel_centroid);
 
   LOG(INFO) << GREEN << " ---> [SuperLIO]: initialized." << RESET;
 
@@ -172,7 +173,7 @@ bool SuperLIOReLoc::kf_init(){
 
   V3 gravity = - mean_acce * g_gravity_norm / mean_acce.norm();
   V3 ref_gravity(0, 0, - g_gravity_norm);
-  M3 init_rot = Quat::FromTwoVectors(gravity, ref_gravity).toRotationMatrix();
+  M3 init_rot = Quat::FromTwoVectors(gravity, ref_gravity).normalized().toRotationMatrix();
   V3 n = init_rot.col(0);
   double yaw = atan2(n(1), n(0));
 

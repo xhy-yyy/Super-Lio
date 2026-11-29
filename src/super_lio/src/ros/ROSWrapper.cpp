@@ -72,6 +72,7 @@ void LoadParamFromRos(rclcpp::Node& node)
 
   node.declare_parameter<bool>("lio.sensor.enable_downsample", false);
   node.get_parameter("lio.sensor.enable_downsample", g_enable_downsample);
+  g_voxel_centroid = node.declare_parameter<bool>("lio.sensor.voxel_centroid", false);
 
   node.declare_parameter<double>("lio.sensor.voxel_fliter_size", 0.2);
   node.get_parameter("lio.sensor.voxel_fliter_size", g_voxel_fliter_size);
@@ -145,6 +146,8 @@ void LoadParamFromRos(rclcpp::Node& node)
 
   node.declare_parameter<double>("lio.hash_map.vox_resolution", 0.5);
   node.get_parameter("lio.hash_map.vox_resolution", g_ivox_resolution);
+  g_prefer_near_map_points = node.declare_parameter<bool>("lio.hash_map.prefer_near_points", false);
+  g_map_horiz_max_range = std::max(0.0, node.declare_parameter<double>("lio.hash_map.map_horiz_max_range", 0.0));
 
   // kf
   node.declare_parameter<int>("lio.kf.kf_type", 0);
@@ -166,6 +169,7 @@ void LoadParamFromRos(rclcpp::Node& node)
   g_plane_fit_tol = node.declare_parameter<double>("lio.kf.plane_fit_tol", g_plane_fit_tol);
   g_init_acc_bias_std = node.declare_parameter<double>("lio.kf.init_acc_bias_std", g_init_acc_bias_std);
   g_init_level_by_ground = node.declare_parameter<bool>("lio.kf.init_level_by_ground", g_init_level_by_ground);
+  g_init_level_by_ceiling = node.declare_parameter<bool>("lio.kf.init_level_by_ceiling", false);
 
   // submaps
   node.declare_parameter<double>("lio.submap.submap_resolution", 0.0);

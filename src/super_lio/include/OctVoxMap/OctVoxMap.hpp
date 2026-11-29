@@ -7,6 +7,7 @@
 #include <queue>
 #include <vector>
 #include <memory>
+#include <span>
 #include <cstring>
 #include <iostream>
 #include <execution>
@@ -89,29 +90,53 @@ public:
 template<typename Point>
 class OctVox{
 public:
-  OctVox(const Point& pt, uint8_t local_idx)
+  OctVox(const Point& pt, uint8_t local_idx, float range = 0.0f)
   {
     counts_.fill(UNINIT_MASK);
     points_[local_idx] = pt;
     counts_[local_idx] = 1;
+    best_range_[local_idx] = range;
+    weight_sums_[local_idx] = ObservationWeight(range);
   }
 
   ~OctVox() {}
 
-  void AddPoint(const Point& pt, uint8_t local_idx) {
+  void AddPoint(const Point& pt, uint8_t local_idx, float range = 0.0f) {
     uint8_t& count = counts_[local_idx];
     Point& stored_point = points_[local_idx];
+    float& best = best_range_[local_idx];
+    float& weight_sum = weight_sums_[local_idx];
     if(count == UNINIT_MASK) {
       stored_point = pt;
       count = 1;
+      best = range;
+      weight_sum = ObservationWeight(range);
       return;
     }
 
-    if(count >= MAX_POINTS_PER_SUBVOXEL) return;
-    if ((pt - stored_point).squaredNorm() > DISTANCE_THRESHOLD_SQ) return;
-
-    stored_point = (stored_point * count + pt) / (count + 1);
-    ++count;
+    const double distance_sq = (pt - stored_point).squaredNorm();
+    if (range > 0.0f && best > 0.0f) {
+      const float weight = ObservationWeight(range);
+      if (range < 0.7f * best && distance_sq < 0.20f * 0.20f) {
+        stored_point = pt;
+        weight_sum = weight;
+        best = range;
+        count = 1;
+        return;
+      }
+      if ((count >= MAX_POINTS_PER_SUBVOXEL && range >= best) || distance_sq > DISTANCE_THRESHOLD_SQ) return;
+      stored_point = (stored_point * weight_sum + pt * weight) / (weight_sum + weight);
+      weight_sum += weight;
+      if (range < best) best = range;
+    } else {
+      if (count >= MAX_POINTS_PER_SUBVOXEL || distance_sq > DISTANCE_THRESHOLD_SQ) return;
+      stored_point = (stored_point * count + pt) / (count + 1);
+      if (range > 0.0f) {
+        best = range;
+        weight_sum = (count + 1) * ObservationWeight(range);
+      }
+    }
+    if (count < MAX_POINTS_PER_SUBVOXEL) ++count;
   }
 
   bool getPoint(const uint8_t local_idx, Point& pt) const {
@@ -126,6 +151,14 @@ public:
 
   std::array<uint8_t, 8> counts_;
   std::array<Point, 8> points_;
+  std::array<float, 8> best_range_{};
+  std::array<float, 8> weight_sums_{};
+
+private:
+  static float ObservationWeight(float range) {
+    const float scaled_range = range * 0.25f;
+    return 1.0f / (1.0f + scaled_range * scaled_range);
+  }
 };
 
 
@@ -186,7 +219,8 @@ public:
     sub_inv_resolution_ = 1.0 / sub_resolution_;
   }
 
-  void insert(const Points& cloud_world);
+  void insert(const Points& cloud_world) { insert(cloud_world, {}); }
+  void insert(const Points& cloud_world, std::span<const float> ranges);
   void printInfo() const;
   void getMap(std::vector<float>&) const;
   void saveMap() const;    // TODO:
@@ -262,7 +296,7 @@ private:
 
 
 template<typename Point, typename Scalar>
-void OctVoxMap<Point, Scalar>::insert(const Points& cloud_world){
+void OctVoxMap<Point, Scalar>::insert(const Points& cloud_world, std::span<const float> ranges){
   if(reset_map_){
     reset_map_count_--;
     if(reset_map_count_ > 0){
@@ -272,7 +306,9 @@ void OctVoxMap<Point, Scalar>::insert(const Points& cloud_world){
     reset_map_ = false;
   }
 
-  for(auto& pt : cloud_world){
+  for (std::size_t i = 0; i < cloud_world.size(); ++i) {
+    const auto& pt = cloud_world[i];
+    const float range = i < ranges.size() ? ranges[i] : 0.0f;
     KEY fine_key = (pt * sub_inv_resolution_).array().floor().template cast<int>();
     KEY key;
     key[0] = fine_key[0] >> 1;
@@ -288,7 +324,7 @@ void OctVoxMap<Point, Scalar>::insert(const Points& cloud_world){
     if (iter == grids_.end()) {
       data_.emplace_front(std::piecewise_construct,
         std::forward_as_tuple(key),
-        std::forward_as_tuple(pt, local_idx));
+        std::forward_as_tuple(pt, local_idx, range));
       grids_.insert(std::make_pair(key, data_.begin()));
       
       if (data_.size() >= capacity_) {
@@ -296,7 +332,7 @@ void OctVoxMap<Point, Scalar>::insert(const Points& cloud_world){
         data_.pop_back();
       }
     } else {
-      iter->second->second.AddPoint(pt, local_idx);
+      iter->second->second.AddPoint(pt, local_idx, range);
       data_.splice(data_.begin(), data_, iter->second);
     }
   }
@@ -331,6 +367,7 @@ void OctVoxMap<Point, Scalar>::getTopK(const Point& point, KNNHeapType& top_K) c
   }
 
   Point __sub_point;
+  const float distance_scale = 4.0f * resolution_ * resolution_;
 
   for (int group_idx = 0; group_idx < group_idx_max_; ++group_idx) {
     const uint8_t* group_it = flat_search_ptrs_[group_idx];
@@ -373,7 +410,7 @@ void OctVoxMap<Point, Scalar>::getTopK(const Point& point, KNNHeapType& top_K) c
     }
 
     if (top_K.count == 5)
-      if (top_K.max_dist2_ < orders_min_dis2[group_idx]){
+      if (top_K.max_dist2_ < orders_min_dis2[group_idx] * distance_scale){
         break;
       }
 
