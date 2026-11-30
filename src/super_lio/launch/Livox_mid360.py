@@ -6,6 +6,7 @@ from launch.actions import DeclareLaunchArgument, LogInfo
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, TextSubstitution
 from launch.conditions import IfCondition
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     pkg_super_lio = get_package_share_directory('super_lio')
@@ -18,13 +19,19 @@ def generate_launch_description():
         description='Whether to start RVIZ2'
     )
     rviz_flag = LaunchConfiguration('rviz')
+    declare_tbb_threads_arg = DeclareLaunchArgument(
+        'tbb_threads',
+        default_value='4',
+        description='Maximum TBB parallelism (0 uses automatic scheduling)'
+    )
+    tbb_threads = ParameterValue(LaunchConfiguration('tbb_threads'), value_type=int)
 
     super_lio_node = Node(
         package='super_lio',
         executable='super_lio_node',
         name='super_lio_node',
         output='screen',
-        parameters=[config_yaml],
+        parameters=[config_yaml, {'lio.runtime.tbb_threads': tbb_threads}],
         arguments=['--ros-args', '--log-level', 'info']
     )
 
@@ -38,6 +45,7 @@ def generate_launch_description():
 
     ld = LaunchDescription()
     ld.add_action(declare_rviz_arg)
+    ld.add_action(declare_tbb_threads_arg)
     ld.add_action(super_lio_node)
     ld.add_action(rviz2_node)
 
