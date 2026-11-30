@@ -7,6 +7,9 @@
 #include <queue>
 #include <vector>
 #include <memory>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <span>
 #include <cstring>
 #include <iostream>
@@ -31,6 +34,7 @@ public:
   }
 
   void reset() {
+    excluded_dist2 = std::numeric_limits<float>::infinity();
     count = 0;
     worst_ = 0;
     max_dist2_ = 0.0f;
@@ -40,6 +44,8 @@ public:
   uint8_t count;
   uint8_t worst_;
   float max_dist2_;
+  // Lower distance bound for points outside the retained set.
+  float excluded_dist2 = std::numeric_limits<float>::infinity();
   float dist2_[K];
   std::array<Point, K> points_;
 
@@ -50,6 +56,7 @@ public:
     if (should_insert) {
       const uint8_t insert_idx = not_full ? count : worst_;
       
+      if (!not_full) excluded_dist2 = std::min(excluded_dist2, max_dist2_);
       dist2_[insert_idx] = dist2;
       points_[insert_idx] = pt;
       
@@ -62,6 +69,8 @@ public:
       } else {
         update_worst_unrolled();
       }
+    } else {
+      excluded_dist2 = std::min(excluded_dist2, dist2);
     }
   }
 
@@ -228,6 +237,8 @@ public:
   void clear();
 
   void getTopK(const Point& point, KNNHeapType& top_K) const;
+
+  double neighborReuseRadius(const Point& point, const KNNHeapType& top_K) const;
 
   void getTopK_VN(const Point& point, KNNHeapType& top_K) const;
 
@@ -411,10 +422,27 @@ void OctVoxMap<Point, Scalar>::getTopK(const Point& point, KNNHeapType& top_K) c
 
     if (top_K.count == 5)
       if (top_K.max_dist2_ < orders_min_dis2[group_idx] * distance_scale){
+        if (group_idx + 1 < group_idx_max_) {
+          top_K.excluded_dist2 = std::min(top_K.excluded_dist2, orders_min_dis2[group_idx] * distance_scale);
+        }
         break;
       }
 
   }
+}
+
+
+template<typename Point, typename Scalar>
+double OctVoxMap<Point, Scalar>::neighborReuseRadius(const Point& point, const KNNHeapType& top_K) const {
+  const auto grid = (point * sub_inv_resolution_).array().eval();
+  const auto fraction = (grid - grid.floor()).eval();
+  const double edge = fraction.min(1.0 - fraction).minCoeff() / sub_inv_resolution_;
+  // Moving by d can close the neighbor distance gap by at most 2d within this cell.
+  const double outside = std::sqrt(static_cast<double>(top_K.excluded_dist2));
+  const double inside = std::sqrt(static_cast<double>(top_K.max_dist2_));
+  const double gap = std::isfinite(outside)
+      ? 0.5 * (outside - inside) - 4.0 * std::numeric_limits<float>::epsilon() * outside : edge;
+  return std::max(0.0, std::min(edge, gap));
 }
 
 

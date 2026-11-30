@@ -652,6 +652,13 @@ bool SuperLIO::Observe(){
     scan_ranges_[i] = points_body_v3_[i].norm();
   }
 
+  struct PlaneSupport {
+    V3 center;
+    double radius_squared = 0.0;
+    bool planar = false;
+  };
+  std::vector<PlaneSupport> supports(ptsize);
+
   ivox_->reset_max_group();
   int iter_num = 0;
 
@@ -673,15 +680,23 @@ bool SuperLIO::Observe(){
           V3 point_world = pose * point_body;
 
           if(!need_converge){
-            top_K.reset();
-            ivox_->getTopK(point_world, top_K);
-            if(top_K.count < 4){
-              effect_mask_[idx] = false;
-              effect_knn_mask_[idx] = false;
-              continue;
+            auto& support = supports[idx];
+            const bool reusable = support.radius_squared > 0.0 &&
+                (point_world - support.center).squaredNorm() < support.radius_squared;
+            if (!reusable) {
+              top_K.reset();
+              ivox_->getTopK(point_world, top_K);
+              effect_knn_mask_[idx] = top_K.count >= 4;
+              if (!effect_knn_mask_[idx]) {
+                effect_mask_[idx] = false;
+                continue;
+              }
+              support.center = point_world;
+              const double radius = ivox_->neighborReuseRadius(point_world, top_K);
+              support.radius_squared = radius * radius;
+              support.planar = calc_plane_coeff(top_K.count, top_K.points_, abcd_vec_[idx]);
             }
-            effect_knn_mask_[idx] = true;
-            effect_mask_[idx] = calc_plane_coeff(top_K.count, top_K.points_, abcd_vec_[idx]);
+            effect_mask_[idx] = support.planar;
           }
 
           if(!effect_mask_[idx]) continue;
