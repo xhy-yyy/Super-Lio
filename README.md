@@ -47,13 +47,13 @@ source ~/ws_livox/install/local_setup.bash
 ros2 launch livox_ros_driver2 msg_MID360_launch.py
 ```
 
-在第二个终端启动里程计。以下命令关闭 RViz，并将 TBB 并行度上限设为 4。需要查看轨迹与点云时，使用 `rviz:=true`。启动参数 `tbb_threads` 默认为 `4`，设为 `0` 时由 TBB 自动调度。
+在第二个终端启动里程计。默认关闭 RViz，TBB 并行度上限为 4。需要查看轨迹与点云时，可加上 `rviz:=true`。需要由 TBB 自动调度时，可加上 `tbb_threads:=0`。
 
 ```bash
 source /opt/ros/humble/setup.bash
 source ~/ws_livox/install/local_setup.bash
 source ~/ws_super/install/local_setup.bash
-ros2 launch super_lio Livox_mid360.launch.py rviz:=false tbb_threads:=4
+ros2 launch super_lio Livox_mid360.launch.py
 ```
 
 在已加载工作区的 Bash 终端中，输入 `ros2 launch super_lio L` 后按 Tab 可补全启动文件名。
