@@ -67,7 +67,7 @@ ros2 launch super_lio Livox_mid360.launch.py
 | 输入 | `/livox/lidar` | `livox_ros_driver2/msg/CustomMsg` | 原始扫描点及逐点时间偏移 |
 | 输入 | `/livox/imu` | `sensor_msgs/msg/Imu` | 内置 IMU 的角速度和线加速度 |
 | 输出 | `/lio/odom` | `nav_msgs/msg/Odometry` | 激光校正后的 IMU 位姿，时间戳为扫描帧尾 |
-| 输出 | `/lio/imu/odom` | `nav_msgs/msg/Odometry` | 从最近一次融合状态传播至当前 IMU 采样时刻的位姿 |
+| 输出 | `/lio/imu/odom` | `nav_msgs/msg/Odometry` | IMU 坐标系原点在 `world` 下的预测位姿，按 IMU 采样时刻更新，默认关闭 |
 | 输出 | `/lio/robo/odom` | `nav_msgs/msg/Odometry` | 应用机体外参后的预测位姿，与 IMU 采样时间戳一致 |
 | 输出 | `/lio/path` | `nav_msgs/msg/Path` | 按位移采样的历史融合轨迹 |
 | 输出 | `/lio/cloud_world` | `sensor_msgs/msg/PointCloud2` | 变换至 `world` 的单帧去畸变点云，与对应的 `/lio/odom` 使用相同时间戳 |
@@ -86,6 +86,7 @@ ros2 launch super_lio Livox_mid360.launch.py
 | `lio.extrinsic.auto_mount_tilt` | `true` | 以水平静止机体为基准估计安装倾角，用于机体位姿输出 |
 | `lio.output.level_by_gravity` | `true` | 按估计的重力方向调平输出位姿和点云 |
 | `lio.output.map` / `lio.output.dense` | `true` / `true` | 发布世界系单帧点云，默认使用降采样前的去畸变点集 |
+| `lio.output.imu_odom` | `false` | 启动时设为 `true` 可发布 `/lio/imu/odom` |
 | `lio.output.robot` | `true` | 发布供 MAVROS 接收的机体位姿 |
 | `lio.output.log_pose` | `true` | 有融合位姿输出时，约每秒记录一次位置（m）和航向角（°） |
 

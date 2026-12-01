@@ -53,6 +53,7 @@
     lio.kf.plane_fit_tol: 0.05          # 近邻点到拟合平面的最大距离 (m)
 
     lio.output.robot: true
+    lio.output.imu_odom: false
     lio.output.plan_env_world: false
     lio.output.plan_env_body: false
     lio.output.ml_map: false

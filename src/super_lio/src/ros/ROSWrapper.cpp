@@ -366,8 +366,12 @@ void ROSWrapper::setupIO(){
   pub_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
       "/lio/odom", 100);
 
-  pub_imu_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
-      "/lio/imu/odom", 10);
+  rcl_interfaces::msg::ParameterDescriptor imu_odom_descriptor;
+  imu_odom_descriptor.read_only = true;
+  if (declare_parameter<bool>("lio.output.imu_odom", false, imu_odom_descriptor)) {
+    pub_imu_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
+        "/lio/imu/odom", 10);
+  }
 
   pub_robo_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
       "/lio/robo/odom", 10);
@@ -417,9 +421,8 @@ void ROSWrapper::imuHandler(const sensor_msgs::msg::Imu::SharedPtr msg){
 
   DynamicState imu_state, robo_state;
   if(eskf_->Predict(data, imu_state, robo_state)){
-    nav_msgs::msg::Odometry odom_imu, odom_robo;
-
-    {
+    if (pub_imu_odom_) {
+      nav_msgs::msg::Odometry odom_imu;
       odom_imu.pose.pose.position.x = imu_state.p(0);
       odom_imu.pose.pose.position.y = imu_state.p(1);
       odom_imu.pose.pose.position.z = imu_state.p(2);
@@ -439,8 +442,13 @@ void ROSWrapper::imuHandler(const sensor_msgs::msg::Imu::SharedPtr msg){
       odom_imu.twist.twist.angular.x = imu_state.w(0);
       odom_imu.twist.twist.angular.y = imu_state.w(1);
       odom_imu.twist.twist.angular.z = imu_state.w(2);
+
+      odom_imu.header.stamp = msg->header.stamp;
+      odom_imu.header.frame_id = "world";
+      pub_imu_odom_->publish(odom_imu);
     }
 
+    nav_msgs::msg::Odometry odom_robo;
     {
       odom_robo.pose.pose.position.x = robo_state.p(0);
       odom_robo.pose.pose.position.y = robo_state.p(1);
@@ -455,11 +463,8 @@ void ROSWrapper::imuHandler(const sensor_msgs::msg::Imu::SharedPtr msg){
       odom_robo.pose.pose.orientation.w = q.w();
     }
 
-    odom_imu.header.stamp = msg->header.stamp;
     odom_robo.header.stamp = msg->header.stamp;
-    odom_imu.header.frame_id = "world";
     odom_robo.header.frame_id = "world";
-    pub_imu_odom_->publish(odom_imu);
     pub_robo_odom_->publish(odom_robo);
   }
 }
