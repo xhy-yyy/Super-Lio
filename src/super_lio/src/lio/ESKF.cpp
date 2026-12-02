@@ -2,8 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 
-#include <glog/logging.h>
+#include "basic/logs.h"
 
 using namespace BASIC;
 
@@ -171,10 +172,17 @@ void ESKF::SetVerticalFromGround(const V3& up) {
 void ESKF::CalibrateMountTilt() {
   mount_R0_ = R_.R_.cast<double>();
   mount_calibrated_ = true;
-  const Eigen::Vector3d x_axis = (level_R_ * mount_R0_).col(0).normalized();
-  const Eigen::Vector3d z_axis = (level_R_ * mount_R0_).col(2).normalized();
-  const double tilt = std::atan2(std::hypot(z_axis.x(), z_axis.y()), z_axis.z()) * 180.0 / M_PI;
-  LOG(INFO) << "LiDAR mount tilt calibrated: " << tilt << " deg from level";
+  const Eigen::Matrix3d leveled = level_R_ * mount_R0_;
+  const Eigen::Vector3d x_axis = leveled.col(0).normalized();
+  const Eigen::Vector3d z_axis = leveled.col(2).normalized();
+  constexpr double rad_to_deg = 180.0 / M_PI;
+  const double tilt = std::atan2(std::hypot(z_axis.x(), z_axis.y()), z_axis.z()) * rad_to_deg;
+  const double roll = std::atan2(leveled(2, 1), leveled(2, 2)) * rad_to_deg;
+  const double pitch = std::atan2(-x_axis.z(), std::hypot(x_axis.x(), x_axis.y())) * rad_to_deg;
+  LOG(INFO) << GREEN << std::fixed << std::setprecision(2)
+            << "雷达安装倾角标定完成，总倾角 " << tilt << "°"
+            << std::showpos << "，横滚偏移 " << roll << "°，俯仰偏移 " << pitch << "°"
+            << RESET;
   if (std::abs(x_axis.z()) > 0.966) {   // x 轴与竖直方向夹角小于 15°
     LOG(WARNING) << "LiDAR x axis is nearly vertical, heading cannot be derived from it reliably";
   }
